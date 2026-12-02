@@ -14,6 +14,7 @@ const ALERT_RECIPIENTS = [
 ];
 
 const DOWNTIME_ALERT_THRESHOLD_SECONDS = 60;
+const STATE_HEARTBEAT_INTERVAL_MS = 15 * 60 * 1000;
 const EMAIL_FROM = "Uptime Monitor <orders@zomical.com>";
 
 type EmailKind = "uptime_test" | "uptime_down_alert" | "uptime_recovery_alert" | "uptime_outage_recovery_alert";
@@ -54,11 +55,6 @@ async function alreadySent(supabase: any, incidentId: string, emailType: EmailKi
   }
 
   return Array.isArray(data) && data.length > 0;
-}
-
-async function emailDeliveryComplete(supabase: any, incidentId: string, emailType: EmailKind) {
-  const checks = await Promise.all(ALERT_RECIPIENTS.map((recipient) => alreadySent(supabase, incidentId, emailType, recipient)));
-  return checks.every(Boolean);
 }
 
 async function sendUptimeEmail(supabase: any, resend: Resend, params: {
@@ -137,6 +133,11 @@ const fmtDuration = (sec: number) => {
   const h = Math.floor(m / 60);
   return `${h}h ${m % 60}m ${s}s`;
 };
+
+function heartbeatDue(lastCheckedAt: string | null | undefined, now: Date) {
+  const lastCheckedMs = lastCheckedAt ? Date.parse(lastCheckedAt) : Number.NaN;
+  return !Number.isFinite(lastCheckedMs) || now.getTime() - lastCheckedMs >= STATE_HEARTBEAT_INTERVAL_MS;
+}
 
 async function checkUrl(url: string): Promise<{ ok: boolean; status: number | null; error: string | null }> {
   const controller = new AbortController();
@@ -268,7 +269,7 @@ serve(async (req) => {
 
     const { data: state } = await supabase
       .from("uptime_monitor_state")
-      .select("*")
+      .select("url,is_down,down_since,current_incident_id,last_status_code,last_error,last_checked_at")
       .eq("id", 1)
       .maybeSingle();
 
@@ -312,11 +313,7 @@ serve(async (req) => {
           .eq("id", incidentId)
           .single();
 
-        const downAlertComplete = incidentId
-          ? await emailDeliveryComplete(supabase, incidentId, "uptime_down_alert")
-          : false;
-
-        if (inc && (!inc.alert_sent_at || !downAlertComplete)) {
+        if (inc && !inc.alert_sent_at) {
           const emailResult = await sendUptimeEmail(supabase, resend, {
             incidentId,
             emailType: "uptime_down_alert",
@@ -332,20 +329,29 @@ serve(async (req) => {
           } else {
             logMonitor("downtime alert delivery incomplete; will retry next check", { incidentId, url, durationSec, emailResult });
           }
-        } else if (inc && downAlertComplete) {
+        } else if (inc?.alert_sent_at) {
           logMonitor("downtime alert already delivered to all recipients", { incidentId, url, durationSec });
         }
       }
 
-      await supabase.from("uptime_monitor_state").update({
-        is_down: true,
-        down_since: downSince.toISOString(),
-        current_incident_id: incidentId,
-        last_status_code: result.status,
-        last_error: result.error,
-        last_checked_at: now.toISOString(),
-        updated_at: now.toISOString(),
-      }).eq("id", 1);
+      const stateFieldsChanged = !state.is_down
+        || state.current_incident_id !== incidentId
+        || !state.down_since
+        || new Date(state.down_since).getTime() !== downSince.getTime()
+        || state.last_status_code !== result.status
+        || state.last_error !== result.error;
+
+      if (stateFieldsChanged || heartbeatDue(state.last_checked_at, now)) {
+        await supabase.from("uptime_monitor_state").update({
+          is_down: true,
+          down_since: downSince.toISOString(),
+          current_incident_id: incidentId,
+          last_status_code: result.status,
+          last_error: result.error,
+          last_checked_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        }).eq("id", 1);
+      }
 
       return new Response(JSON.stringify({ status: "down", durationSec, alertJustSent }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -410,15 +416,23 @@ serve(async (req) => {
         }
       }
 
-      await supabase.from("uptime_monitor_state").update({
-        is_down: !shouldClearIncident,
-        down_since: shouldClearIncident ? null : state.down_since,
-        current_incident_id: shouldClearIncident ? null : state.current_incident_id,
-        last_status_code: result.status,
-        last_error: null,
-        last_checked_at: now.toISOString(),
-        updated_at: now.toISOString(),
-      }).eq("id", 1);
+      const nextIsDown = !shouldClearIncident;
+      const stateFieldsChanged = state.is_down !== nextIsDown
+        || (shouldClearIncident && (state.down_since !== null || state.current_incident_id !== null))
+        || state.last_status_code !== result.status
+        || state.last_error !== null;
+
+      if (stateFieldsChanged || heartbeatDue(state.last_checked_at, now)) {
+        await supabase.from("uptime_monitor_state").update({
+          is_down: nextIsDown,
+          down_since: shouldClearIncident ? null : state.down_since,
+          current_incident_id: shouldClearIncident ? null : state.current_incident_id,
+          last_status_code: result.status,
+          last_error: null,
+          last_checked_at: now.toISOString(),
+          updated_at: now.toISOString(),
+        }).eq("id", 1);
+      }
 
       return new Response(JSON.stringify({ status: "up", code: result.status }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },

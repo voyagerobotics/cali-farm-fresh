@@ -6,6 +6,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { CartProvider } from "@/contexts/CartContext";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import BackendConnectivityBanner from "@/components/BackendConnectivityBanner";
 
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
@@ -28,14 +29,13 @@ import NotFound from "./pages/NotFound";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 3,
-      retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 8000),
-      staleTime: 30000,
-      refetchOnWindowFocus: true,
+      retry: 1,
+      retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 4000),
+      staleTime: 60000,
+      refetchOnWindowFocus: false,
     },
     mutations: {
-      retry: 2,
-      retryDelay: 1000,
+      retry: 0,
     },
   },
 });
@@ -46,7 +46,7 @@ const App = () => (
       <AuthProvider>
         <CartProvider>
           <TooltipProvider>
-            
+            <BackendConnectivityBanner />
             <Toaster />
             <Sonner />
             <BrowserRouter>

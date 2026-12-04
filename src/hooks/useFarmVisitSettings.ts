@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 export interface FarmVisitSettings {
@@ -28,11 +28,11 @@ const DEFAULTS: FarmVisitSettings = {
 };
 
 export const useFarmVisitSettings = () => {
-  const [settings, setSettings] = useState<FarmVisitSettings>(DEFAULTS);
-  const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
 
-  const fetch = async () => {
-    try {
+  const { data: settings = DEFAULTS, isLoading, refetch } = useQuery({
+    queryKey: ["farm-visit-settings"],
+    queryFn: async (): Promise<FarmVisitSettings> => {
       const { data, error } = await supabase
         .from("site_settings")
         .select(
@@ -40,13 +40,16 @@ export const useFarmVisitSettings = () => {
         )
         .eq("id", "default")
         .single();
-      if (!error && data) setSettings({ ...DEFAULTS, ...(data as any) });
-    } catch (e) {
-      console.error("farm visit settings fetch failed", e);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      if (error || !data) {
+        if (error) console.error("farm visit settings fetch failed", error);
+        return DEFAULTS;
+      }
+      return { ...DEFAULTS, ...(data as any) };
+    },
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    retry: 1,
+  });
 
   const update = async (patch: Partial<FarmVisitSettings>) => {
     const { error } = await supabase
@@ -54,13 +57,13 @@ export const useFarmVisitSettings = () => {
       .update(patch as any)
       .eq("id", "default");
     if (error) return false;
-    setSettings((p) => ({ ...p, ...patch }));
+    queryClient.setQueryData<FarmVisitSettings>(["farm-visit-settings"], (prev) => ({
+      ...(prev ?? DEFAULTS),
+      ...patch,
+    }));
+    queryClient.invalidateQueries({ queryKey: ["farm-visit-settings"] });
     return true;
   };
 
-  useEffect(() => {
-    fetch();
-  }, []);
-
-  return { settings, isLoading, update, refetch: fetch };
+  return { settings, isLoading, update, refetch };
 };

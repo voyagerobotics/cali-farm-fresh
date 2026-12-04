@@ -49,8 +49,8 @@ const toError = (error: unknown): Error => {
  */
 export const withNetworkRetry = async <T = void>(
   operation: () => Promise<T>,
-  maxAttempts: number = 3,
-  baseDelayMs: number = 600,
+  maxAttempts: number = 2,
+  baseDelayMs: number = 500,
 ): Promise<T> => {
   let lastError: unknown = null;
 

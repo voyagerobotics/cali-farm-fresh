@@ -28,6 +28,9 @@ export const useSocialLinks = (showAll = false) => {
       if (error) throw error;
       return data as SocialLink[];
     },
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    retry: 1,
   });
 
   const addSocialLink = useMutation({

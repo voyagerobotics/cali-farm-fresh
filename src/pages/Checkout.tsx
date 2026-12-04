@@ -425,17 +425,7 @@ const Checkout = () => {
     setIsSubmitting(true);
 
     try {
-      const { error: updateError } = await supabase
-        .from("orders")
-        .update({
-          payment_status: "paid",
-          status: "confirmed",
-          upi_reference: paymentId,
-          payment_verified_at: new Date().toISOString(),
-        })
-        .eq("id", pendingOrderData.orderId);
-      if (updateError) throw updateError;
-
+      // Order payment_status and status are already updated server-side by verify-razorpay-payment
       const addressData = getActiveAddressData();
       const deliveryDate = getOrderDate().toLocaleDateString("en-IN", { weekday: "long", month: "short", day: "numeric" });
 

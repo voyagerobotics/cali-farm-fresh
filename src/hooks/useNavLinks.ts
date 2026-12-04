@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
 export type NavLink = {
@@ -19,24 +19,24 @@ export const DEFAULT_NAV_LINKS: NavLink[] = [
 ];
 
 export const useNavLinks = () => {
-  const [links, setLinks] = useState<NavLink[]>(DEFAULT_NAV_LINKS);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
+  const { data: links = DEFAULT_NAV_LINKS } = useQuery({
+    queryKey: ["nav-links"],
+    queryFn: async (): Promise<NavLink[]> => {
       const { data, error } = await supabase
         .from("nav_links")
         .select("*")
         .eq("is_visible", true)
         .order("display_order", { ascending: true });
-      if (!cancelled && !error && data && data.length > 0) {
-        setLinks(data as NavLink[]);
+
+      if (error || !data || data.length === 0) {
+        return DEFAULT_NAV_LINKS;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+      return data as NavLink[];
+    },
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    retry: 1,
+  });
 
   return links;
 };

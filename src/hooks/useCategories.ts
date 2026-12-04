@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { withNetworkRetry, getNetworkErrorMessage } from "@/lib/network-retry";
@@ -27,37 +27,36 @@ export interface Subcategory {
 }
 
 export const useCategories = (isAdmin: boolean = false) => {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
-  const fetchCategories = async () => {
-    setIsLoading(true);
-    try {
-      await withNetworkRetry(async () => {
-        const { data, error } = await supabase
-          .from("categories")
-          .select(`*, subcategories (*)`)
-          .order("display_order", { ascending: true });
+  const { data: categories = [], isLoading, refetch } = useQuery({
+    queryKey: ["categories", isAdmin],
+    queryFn: async (): Promise<Category[]> => {
+      const { data, error } = await supabase
+        .from("categories")
+        .select(`*, subcategories (*)`)
+        .order("display_order", { ascending: true });
 
-        if (error) throw error;
+      if (error) {
+        console.error("Error fetching categories:", error);
+        toast({ title: "Error", description: "Failed to load categories", variant: "destructive" });
+        throw error;
+      }
 
-        const sortedData = (data || []).map(cat => ({
-          ...cat,
-          subcategories: (cat.subcategories || []).sort(
-            (a: Subcategory, b: Subcategory) => a.display_order - b.display_order
-          )
-        }));
+      return (data || []).map((cat) => ({
+        ...cat,
+        subcategories: (cat.subcategories || []).sort(
+          (a: Subcategory, b: Subcategory) => a.display_order - b.display_order
+        ),
+      }));
+    },
+    staleTime: isAdmin ? 30 * 1000 : 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    retry: 1,
+  });
 
-        setCategories(sortedData);
-      });
-    } catch (error: any) {
-      console.error("Error fetching categories:", error);
-      toast({ title: "Error", description: "Failed to load categories", variant: "destructive" });
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const invalidateCategories = () => queryClient.invalidateQueries({ queryKey: ["categories"] });
 
   const addCategory = async (category: Omit<Category, "id" | "created_at" | "updated_at" | "subcategories">) => {
     try {
@@ -66,7 +65,7 @@ export const useCategories = (isAdmin: boolean = false) => {
         if (error) throw error;
       });
       toast({ title: "Category added successfully" });
-      fetchCategories();
+      invalidateCategories();
       return true;
     } catch (error: any) {
       toast({ title: "Error", description: getNetworkErrorMessage(error, "adding category"), variant: "destructive" });
@@ -81,7 +80,7 @@ export const useCategories = (isAdmin: boolean = false) => {
         if (error) throw error;
       });
       toast({ title: "Category updated successfully" });
-      fetchCategories();
+      invalidateCategories();
       return true;
     } catch (error: any) {
       toast({ title: "Error", description: getNetworkErrorMessage(error, "updating category"), variant: "destructive" });
@@ -96,7 +95,7 @@ export const useCategories = (isAdmin: boolean = false) => {
         if (error) throw error;
       });
       toast({ title: "Category deleted successfully" });
-      fetchCategories();
+      invalidateCategories();
       return true;
     } catch (error: any) {
       toast({ title: "Error", description: getNetworkErrorMessage(error, "deleting category"), variant: "destructive" });
@@ -115,7 +114,7 @@ export const useCategories = (isAdmin: boolean = false) => {
         if (error) throw error;
       });
       toast({ title: "Subcategory added successfully" });
-      fetchCategories();
+      invalidateCategories();
       return true;
     } catch (error: any) {
       toast({ title: "Error", description: getNetworkErrorMessage(error, "adding subcategory"), variant: "destructive" });
@@ -130,7 +129,7 @@ export const useCategories = (isAdmin: boolean = false) => {
         if (error) throw error;
       });
       toast({ title: "Subcategory updated successfully" });
-      fetchCategories();
+      invalidateCategories();
       return true;
     } catch (error: any) {
       toast({ title: "Error", description: getNetworkErrorMessage(error, "updating subcategory"), variant: "destructive" });
@@ -145,7 +144,7 @@ export const useCategories = (isAdmin: boolean = false) => {
         if (error) throw error;
       });
       toast({ title: "Subcategory deleted successfully" });
-      fetchCategories();
+      invalidateCategories();
       return true;
     } catch (error: any) {
       toast({ title: "Error", description: getNetworkErrorMessage(error, "deleting subcategory"), variant: "destructive" });
@@ -157,14 +156,10 @@ export const useCategories = (isAdmin: boolean = false) => {
     return updateSubcategory(id, { is_hidden });
   };
 
-  useEffect(() => {
-    fetchCategories();
-  }, [isAdmin]);
-
   return {
     categories,
     isLoading,
-    refetch: fetchCategories,
+    refetch,
     addCategory,
     updateCategory,
     deleteCategory,

@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { withNetworkRetry } from "@/lib/network-retry";
 
@@ -25,63 +26,69 @@ export interface Product {
 }
 
 export const useProducts = (includeHidden: boolean = false) => {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  const fetchProducts = async () => {
-    setIsLoading(true);
-    setError(null);
+  const {
+    data: products = [],
+    isLoading,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: ["products", includeHidden],
+    queryFn: async (): Promise<Product[]> => {
+      let query = supabase.from("products").select("*").order("name");
 
-    try {
-      await withNetworkRetry(async () => {
-        let query = supabase.from("products").select("*").order("name");
+      if (!includeHidden) {
+        query = query.eq("is_hidden", false);
+      }
 
-        if (!includeHidden) {
-          query = query.eq("is_hidden", false);
-        }
+      const { data, error } = await query;
+      if (error) throw error;
+      return data || [];
+    },
+    staleTime: includeHidden ? 30 * 1000 : 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: 1,
+  });
 
-        const { data, error: fetchError } = await query;
-        if (fetchError) throw fetchError;
-        setProducts(data || []);
-      });
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch products");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+  // Subscribe to realtime product updates only in the admin dashboard to avoid opening
+  // persistent WebSocket connections for every anonymous storefront visitor.
   useEffect(() => {
-    fetchProducts();
+    if (!includeHidden) return;
 
     const channel = supabase
-      .channel("products-updates")
-      .on("postgres_changes", { event: "*", schema: "public", table: "products" }, () => fetchProducts())
+      .channel("products-updates-admin")
+      .on("postgres_changes", { event: "*", schema: "public", table: "products" }, () => {
+        queryClient.invalidateQueries({ queryKey: ["products"] });
+      })
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [includeHidden]);
+  }, [includeHidden, queryClient]);
 
-  return { products, isLoading, error, refetch: fetchProducts };
+  const error = queryError instanceof Error ? queryError.message : queryError ? String(queryError) : null;
+
+  return { products, isLoading, error, refetch };
 };
 
 export const useProductMutations = () => {
-  const createProduct = async (product: { 
-    name: string; 
-    price: number; 
-    unit: string; 
-    description?: string; 
-    image_url?: string; 
+  const queryClient = useQueryClient();
+
+  const createProduct = async (product: {
+    name: string;
+    price: number;
+    unit: string;
+    description?: string;
+    image_url?: string;
     image_urls?: string[];
-    category?: string; 
-    stock_quantity?: number; 
-    is_available?: boolean; 
-    is_hidden?: boolean 
+    category?: string;
+    stock_quantity?: number;
+    is_available?: boolean;
+    is_hidden?: boolean;
   }) => {
-    return await withNetworkRetry(async () => {
+    const data = await withNetworkRetry(async () => {
       const { data, error } = await supabase
         .from("products")
         .insert([product])
@@ -91,6 +98,8 @@ export const useProductMutations = () => {
       if (error) throw error;
       return data;
     });
+    queryClient.invalidateQueries({ queryKey: ["products"] });
+    return data;
   };
 
   const updateProduct = async (id: string, updates: Partial<Product>) => {
@@ -122,6 +131,7 @@ export const useProductMutations = () => {
         }
       }
 
+      queryClient.invalidateQueries({ queryKey: ["products"] });
       return data;
     } catch (error) {
       const { data: verification } = await supabase
@@ -137,6 +147,7 @@ export const useProductMutations = () => {
         });
 
         if (hasAllUpdatedFieldsMatch) {
+          queryClient.invalidateQueries({ queryKey: ["products"] });
           return verification;
         }
       }
@@ -150,6 +161,7 @@ export const useProductMutations = () => {
       const { error } = await supabase.from("products").delete().eq("id", id);
       if (error) throw error;
     });
+    queryClient.invalidateQueries({ queryKey: ["products"] });
   };
 
   const toggleVisibility = async (id: string, isHidden: boolean) => {

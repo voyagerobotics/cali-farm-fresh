@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { withNetworkRetry, getNetworkErrorMessage } from "@/lib/network-retry";
@@ -37,32 +37,34 @@ export interface PromotionalBanner {
 }
 
 export const usePromotionalBanners = (activeOnly: boolean = true) => {
-  const [banners, setBanners] = useState<PromotionalBanner[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
-  const fetchBanners = async () => {
-    try {
-      await withNetworkRetry(async () => {
-        let query = supabase
-          .from("promotional_banners" as any)
-          .select("*")
-          .order("display_order", { ascending: true });
+  const { data: banners = [], isLoading, refetch } = useQuery({
+    queryKey: ["promotional-banners", activeOnly],
+    queryFn: async (): Promise<PromotionalBanner[]> => {
+      let query = supabase
+        .from("promotional_banners" as any)
+        .select("*")
+        .order("display_order", { ascending: true });
 
-        if (activeOnly) {
-          query = query.eq("is_active", true);
-        }
+      if (activeOnly) {
+        query = query.eq("is_active", true);
+      }
 
-        const { data, error } = await query;
-        if (error) throw error;
-        setBanners((data as any) || []);
-      });
-    } catch (error: any) {
-      console.error("Error fetching banners:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      const { data, error } = await query;
+      if (error) {
+        console.error("Error fetching banners:", error);
+        throw error;
+      }
+      return (data as any) || [];
+    },
+    staleTime: activeOnly ? 60 * 1000 : 30 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: 1,
+  });
+
+  const invalidateBanners = () => queryClient.invalidateQueries({ queryKey: ["promotional-banners"] });
 
   const createBanner = async (banner: Partial<PromotionalBanner>) => {
     try {
@@ -73,7 +75,7 @@ export const usePromotionalBanners = (activeOnly: boolean = true) => {
         if (error) throw error;
       });
       toast({ title: "Banner created" });
-      fetchBanners();
+      invalidateBanners();
       return true;
     } catch (error: any) {
       toast({ title: "Error", description: getNetworkErrorMessage(error, "creating banner"), variant: "destructive" });
@@ -92,7 +94,7 @@ export const usePromotionalBanners = (activeOnly: boolean = true) => {
       });
 
       toast({ title: "Banner updated" });
-      fetchBanners();
+      invalidateBanners();
       return true;
     } catch (error: any) {
       // Reconcile potential network failure where write succeeded server-side.
@@ -120,7 +122,7 @@ export const usePromotionalBanners = (activeOnly: boolean = true) => {
               title: "Banner updated",
               description: "Saved after temporary network issue.",
             });
-            fetchBanners();
+            invalidateBanners();
             return true;
           }
         }
@@ -143,7 +145,7 @@ export const usePromotionalBanners = (activeOnly: boolean = true) => {
         if (error) throw error;
       });
       toast({ title: "Banner deleted" });
-      fetchBanners();
+      invalidateBanners();
       return true;
     } catch (error: any) {
       toast({ title: "Error", description: getNetworkErrorMessage(error, "deleting banner"), variant: "destructive" });
@@ -151,9 +153,5 @@ export const usePromotionalBanners = (activeOnly: boolean = true) => {
     }
   };
 
-  useEffect(() => {
-    fetchBanners();
-  }, []);
-
-  return { banners, isLoading, fetchBanners, createBanner, updateBanner, deleteBanner };
+  return { banners, isLoading, fetchBanners: refetch, createBanner, updateBanner, deleteBanner };
 };

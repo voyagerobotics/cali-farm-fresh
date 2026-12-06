@@ -1,10 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders, escapeHtml, requireAdmin } from "../_shared/auth.ts";
 
 interface SalesReportData {
   reportType: "weekly" | "monthly";
@@ -41,13 +36,13 @@ serve(async (req) => {
   }
 
   try {
-    const { reportType = "weekly", adminEmail } = await req.json();
-    
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const resendApiKey = Deno.env.get("RESEND_API_KEY");
+    const auth = await requireAdmin(req);
+    if (!auth.ok) return auth.response;
 
-    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const { reportType = "weekly", adminEmail } = await req.json();
+
+    const resendApiKey = Deno.env.get("RESEND_API_KEY");
+    const supabase = auth.adminClient;
 
     // Calculate date range
     const endDate = new Date();
@@ -136,7 +131,7 @@ serve(async (req) => {
       const subject = `${reportTitle} Sales Report - ${reportData.startDate} to ${reportData.endDate}`;
       
       const topProductsHtml = topProducts.length > 0
-        ? topProducts.map((p, i) => `<tr><td>${i + 1}</td><td>${p.name}</td><td>${p.quantity}</td><td>₹${p.revenue.toLocaleString()}</td></tr>`).join("")
+        ? topProducts.map((p, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(p.name)}</td><td>${p.quantity}</td><td>₹${p.revenue.toLocaleString()}</td></tr>`).join("")
         : "<tr><td colspan='4'>No products sold</td></tr>";
 
       const dailyRevenueHtml = dailyRevenue.map(d => 

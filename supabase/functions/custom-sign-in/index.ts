@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { findAuthUserByEmail, hashPassword, verifyPassword } from "../_shared/passwords.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -31,12 +32,53 @@ const resolveUserRole = async (
   return data?.role === "admin" ? "admin" : "customer";
 };
 
-async function hashPassword(password: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(password);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+async function issueMagicLinkSession(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  userId: string,
+  targetEmail: string,
+) {
+  const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+    type: "magiclink",
+    email: targetEmail,
+  });
+
+  if (linkError || !linkData) {
+    console.error("Error generating magic link:", linkError);
+    return new Response(
+      JSON.stringify({ error: "Authentication failed" }),
+      { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } },
+    );
+  }
+
+  const role = await resolveUserRole(supabaseAdmin, userId);
+
+  const { data: verifiedData, error: verifyError } = await supabaseAdmin.auth.verifyOtp({
+    token_hash: linkData.properties.hashed_token,
+    type: "magiclink",
+  });
+
+  if (!verifyError && verifiedData?.session) {
+    return new Response(
+      JSON.stringify({
+        success: true,
+        session: verifiedData.session,
+        user: verifiedData.user,
+        role,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } },
+    );
+  }
+
+  return new Response(
+    JSON.stringify({
+      success: true,
+      token_hash: linkData.properties.hashed_token,
+      type: "magiclink",
+      email: targetEmail,
+      role,
+    }),
+    { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } },
+  );
 }
 
 serve(async (req) => {
@@ -46,12 +88,11 @@ serve(async (req) => {
 
   try {
     const { email, password }: SignInRequest = await req.json();
-    console.log("Custom sign-in attempt for:", email);
 
     if (!email || !password) {
       return new Response(
         JSON.stringify({ error: "Email and password are required" }),
-        { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } }
+        { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } },
       );
     }
 
@@ -61,19 +102,19 @@ serve(async (req) => {
     if (!supabaseUrl || !serviceRoleKey) {
       return new Response(
         JSON.stringify({ error: "Server configuration error" }),
-        { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } }
+        { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } },
       );
     }
 
     const supabaseAdmin = createClient(
       supabaseUrl,
       serviceRoleKey,
-      { auth: { autoRefreshToken: false, persistSession: false } }
+      { auth: { autoRefreshToken: false, persistSession: false } },
     );
 
-    const targetEmail = email.toLowerCase();
+    const targetEmail = email.trim().toLowerCase();
 
-    // O(1) lookup: check if user has a custom password via email column
+    // O(1) lookup via indexed email column on user_passwords
     const { data: customPassword, error: cpError } = await supabaseAdmin
       .from("user_passwords")
       .select("user_id, password_hash, email")
@@ -84,70 +125,29 @@ serve(async (req) => {
       console.error("Error checking custom password:", cpError);
     }
 
-    // If custom password found via email, verify it directly (fast path)
     if (customPassword) {
-      console.log("Found custom password for user via email lookup:", customPassword.user_id);
-      const inputHash = await hashPassword(password);
-
-      if (inputHash !== customPassword.password_hash) {
+      const check = await verifyPassword(password, customPassword.password_hash);
+      if (!check.valid) {
         return new Response(
           JSON.stringify({ error: "Invalid email or password" }),
-          { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders } }
+          { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders } },
         );
       }
 
-      // Generate magic link for verified custom password user
-      const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-        type: "magiclink",
-        email: targetEmail,
-      });
-
-      if (linkError || !linkData) {
-        console.error("Error generating magic link:", linkError);
-        return new Response(
-          JSON.stringify({ error: "Authentication failed" }),
-          { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } }
-        );
+      // Transparently upgrade legacy SHA-256 hashes to salted PBKDF2
+      if (check.needsRehash) {
+        const upgradedHash = await hashPassword(password);
+        await supabaseAdmin
+          .from("user_passwords")
+          .update({ password_hash: upgradedHash })
+          .eq("user_id", customPassword.user_id);
       }
 
-      const role = await resolveUserRole(supabaseAdmin, customPassword.user_id);
-
-      // Prefer server-side token verification to avoid fragile client-side /auth/verify network hops
-      const { data: verifiedData, error: verifyError } = await supabaseAdmin.auth.verifyOtp({
-        token_hash: linkData.properties.hashed_token,
-        type: "magiclink",
-      });
-
-      if (!verifyError && verifiedData?.session) {
-        return new Response(
-          JSON.stringify({
-            success: true,
-            session: verifiedData.session,
-            user: verifiedData.user,
-            role,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
-        );
-      }
-
-      console.warn("Server-side token verification failed, falling back to client verify:", verifyError);
-      return new Response(
-        JSON.stringify({
-          success: true,
-          token_hash: linkData.properties.hashed_token,
-          type: "magiclink",
-          email: targetEmail,
-          role,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
-      );
+      return await issueMagicLinkSession(supabaseAdmin, customPassword.user_id, targetEmail);
     }
 
-    // No custom password found by email — check if there's a legacy entry without email column
-    // by doing a single-page user lookup (limited fallback for old records)
-    const { data: legacyCheck } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 50 });
-    const legacyUser = (legacyCheck?.users ?? []).find(u => u.email?.toLowerCase() === targetEmail);
-
+    // Legacy user_passwords row without email column
+    const { user: legacyUser } = await findAuthUserByEmail(supabaseAdmin, targetEmail);
     if (legacyUser) {
       const { data: legacyPw } = await supabaseAdmin
         .from("user_passwords")
@@ -157,78 +157,34 @@ serve(async (req) => {
         .maybeSingle();
 
       if (legacyPw) {
-        console.log("Found legacy custom password (no email column), migrating...");
-        const inputHash = await hashPassword(password);
-
-        if (inputHash !== legacyPw.password_hash) {
+        const check = await verifyPassword(password, legacyPw.password_hash);
+        if (!check.valid) {
           return new Response(
             JSON.stringify({ error: "Invalid email or password" }),
-            { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders } }
+            { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders } },
           );
         }
 
-        // Backfill email for this user so future logins are O(1)
+        const nextHash = check.needsRehash ? await hashPassword(password) : legacyPw.password_hash;
         await supabaseAdmin
           .from("user_passwords")
-          .update({ email: targetEmail })
+          .update({ email: targetEmail, password_hash: nextHash })
           .eq("user_id", legacyUser.id);
 
-        const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-          type: "magiclink",
-          email: targetEmail,
-        });
-
-        if (linkError || !linkData) {
-          return new Response(
-            JSON.stringify({ error: "Authentication failed" }),
-            { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } }
-          );
-        }
-
-        const role = await resolveUserRole(supabaseAdmin, legacyUser.id);
-        const { data: verifiedData, error: verifyError } = await supabaseAdmin.auth.verifyOtp({
-          token_hash: linkData.properties.hashed_token,
-          type: "magiclink",
-        });
-
-        if (!verifyError && verifiedData?.session) {
-          return new Response(
-            JSON.stringify({
-              success: true,
-              session: verifiedData.session,
-              user: verifiedData.user,
-              role,
-            }),
-            { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
-          );
-        }
-
-        console.warn("Legacy server-side token verification failed, falling back to client verify:", verifyError);
-        return new Response(
-          JSON.stringify({
-            success: true,
-            token_hash: linkData.properties.hashed_token,
-            type: "magiclink",
-            email: targetEmail,
-            role,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
-        );
+        return await issueMagicLinkSession(supabaseAdmin, legacyUser.id, targetEmail);
       }
     }
 
-    // No custom password at all — try standard Supabase auth (instant)
-    console.log("No custom password found, trying standard auth");
+    // Standard Supabase Auth fallback
     const { data: authData, error: authError } = await supabaseAdmin.auth.signInWithPassword({
       email: targetEmail,
       password,
     });
 
     if (authError) {
-      console.log("Standard auth failed:", authError.message);
       return new Response(
         JSON.stringify({ error: "Invalid email or password" }),
-        { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders } }
+        { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders } },
       );
     }
 
@@ -241,14 +197,13 @@ serve(async (req) => {
         user: authData.user,
         role,
       }),
-      { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } }
+      { status: 200, headers: { "Content-Type": "application/json", ...corsHeaders } },
     );
-
   } catch (error) {
     console.error("Custom sign-in error:", error);
     return new Response(
       JSON.stringify({ error: "An unexpected error occurred" }),
-      { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } }
+      { status: 500, headers: { "Content-Type": "application/json", ...corsHeaders } },
     );
   }
 });

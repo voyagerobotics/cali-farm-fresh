@@ -1,10 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders, requireAdminOrInternal } from "../_shared/auth.ts";
 
 const handler = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
@@ -12,6 +7,9 @@ const handler = async (req: Request): Promise<Response> => {
   }
 
   try {
+    const auth = await requireAdminOrInternal(req);
+    if (!auth.ok) return auth.response;
+
     console.log("Starting weekly reminder process...");
 
     const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
@@ -19,9 +17,7 @@ const handler = async (req: Request): Promise<Response> => {
       throw new Error("RESEND_API_KEY is not configured");
     }
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabase = createClient(supabaseUrl, supabaseKey);
+    const supabase = auth.adminClient;
 
     const { data: subscriptions, error: fetchError } = await supabase
       .from("weekly_subscriptions")
@@ -83,12 +79,12 @@ const handler = async (req: Request): Promise<Response> => {
                   <p style="margin: 0; color: #92400e;"><strong>🚚 Free Delivery</strong> on orders above ₹399!</p>
                 </div>
                 <div style="text-align: center; margin: 30px 0;">
-                  <a href="https://cali-farm-fresh.lovable.app" style="background: #166534; color: white; padding: 15px 30px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">Order Fresh Vegetables Now →</a>
+                  <a href="https://zomical.com" style="background: #166534; color: white; padding: 15px 30px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">Order Fresh Vegetables Now →</a>
                 </div>
                 <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 30px 0;">
                 <p style="color: #666; font-size: 12px; text-align: center;">
                   You received this email because you subscribed to weekly reminders.<br>
-                  <a href="https://cali-farm-fresh.lovable.app" style="color: #166534;">Unsubscribe</a> | <a href="https://cali-farm-fresh.lovable.app" style="color: #166534;">Visit Website</a>
+                  <a href="https://zomical.com" style="color: #166534;">Unsubscribe</a> | <a href="https://zomical.com" style="color: #166534;">Visit Website</a>
                 </p>
                 <p style="color: #999; font-size: 11px; text-align: center; margin-top: 20px;">California Farms India | Nagpur, Maharashtra<br>Phone: +91 81497 12801</p>
               </body>

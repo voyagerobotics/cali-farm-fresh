@@ -7,6 +7,15 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
 };
 
+const ALLOWED_TARGET_PREFIXES = ["/rest/v1/", "/auth/v1/", "/storage/v1/", "/functions/v1/"];
+
+function isAllowedTargetPath(targetPath: string): boolean {
+  if (!targetPath.startsWith("/") || targetPath.startsWith("//") || targetPath.includes("..") || targetPath.includes("@")) {
+    return false;
+  }
+  return ALLOWED_TARGET_PREFIXES.some((prefix) => targetPath.startsWith(prefix));
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -14,17 +23,22 @@ serve(async (req) => {
 
   try {
     const targetPath = req.headers.get("x-proxy-target");
-    if (!targetPath) {
+    if (!targetPath || !isAllowedTargetPath(targetPath)) {
       return new Response(
-        JSON.stringify({ error: "Missing x-proxy-target header" }),
+        JSON.stringify({ error: "Invalid or missing x-proxy-target header" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const targetUrl = `${supabaseUrl}${targetPath}`;
+    const targetUrl = new URL(targetPath, supabaseUrl);
+    if (targetUrl.origin !== new URL(supabaseUrl).origin) {
+      return new Response(
+        JSON.stringify({ error: "Forbidden target origin" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
 
-    // Forward all headers except host and the proxy target header
     const forwardHeaders = new Headers();
     req.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
@@ -33,17 +47,15 @@ serve(async (req) => {
       }
     });
 
-    const proxyResponse = await fetch(targetUrl, {
+    const proxyResponse = await fetch(targetUrl.toString(), {
       method: req.method,
       headers: forwardHeaders,
       body: req.method !== "GET" && req.method !== "HEAD" ? await req.text() : undefined,
     });
 
-    // Forward the response with CORS headers
     const responseHeaders = new Headers(corsHeaders);
     proxyResponse.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
-      // Skip hop-by-hop headers and access-control headers (we set our own)
       if (!lower.startsWith("access-control-") && lower !== "connection" && lower !== "transfer-encoding") {
         responseHeaders.set(key, value);
       }

@@ -5,7 +5,34 @@ import { handleShopMessage } from "./shop.ts";
 import { resolveLang, type Lang } from "./i18n.ts";
 
 
-const VERIFY_TOKEN = "zomical_whatsapp_verify_2024";
+const VERIFY_TOKEN = Deno.env.get("WHATSAPP_VERIFY_TOKEN") || "zomical_whatsapp_verify_2024";
+const WHATSAPP_APP_SECRET = Deno.env.get("WHATSAPP_APP_SECRET") || "";
+
+async function verifyMetaSignature(rawBody: string, signatureHeader: string | null): Promise<boolean> {
+  if (!WHATSAPP_APP_SECRET) return true;
+  if (!signatureHeader || !signatureHeader.startsWith("sha256=")) return false;
+
+  const providedHex = signatureHeader.slice("sha256=".length).toLowerCase();
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(WHATSAPP_APP_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody));
+  const expectedHex = Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  if (providedHex.length !== expectedHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < providedHex.length; i++) {
+    diff |= providedHex.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1398,7 +1425,16 @@ serve(async (req) => {
   // POST: Incoming WhatsApp Messages
   if (req.method === "POST") {
     try {
-      const body = await req.json();
+      const rawBody = await req.text();
+      const sigOk = await verifyMetaSignature(rawBody, req.headers.get("X-Hub-Signature-256"));
+      if (!sigOk) {
+        return new Response(JSON.stringify({ error: "Invalid webhook signature" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const body = JSON.parse(rawBody);
       console.log("Webhook POST body:", JSON.stringify(body).slice(0, 500));
 
       const entry = body.entry?.[0];

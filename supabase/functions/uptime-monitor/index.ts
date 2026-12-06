@@ -1,11 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "https://esm.sh/resend@2.0.0";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { corsHeaders, requireAdminOrInternal } from "../_shared/auth.ts";
 
 const ALERT_RECIPIENTS = [
   "voyagerobotics@gmail.com",
@@ -238,11 +233,14 @@ function recoveryEmailHtml(url: string, startedAt: Date, endedAt: Date, duration
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
+  const auth = await requireAdminOrInternal(req);
+  if (!auth.ok) return auth.response;
+
+  const supabase = auth.adminClient;
   const urlPath = new URL(req.url).pathname;
   if (urlPath.endsWith("/test") || urlPath.endsWith("/test/")) {
     try {
       const resend = new Resend(Deno.env.get("RESEND_API_KEY")!);
-      const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
       const { data: state } = await supabase.from("uptime_monitor_state").select("url").eq("id", 1).maybeSingle();
       const monitoredUrl = state?.url as string | undefined ?? "https://zomical.com";
       const result = await sendUptimeEmail(supabase, resend, {
@@ -264,7 +262,6 @@ serve(async (req) => {
   }
 
   try {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const resend = new Resend(Deno.env.get("RESEND_API_KEY")!);
 
     const { data: state } = await supabase

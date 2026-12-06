@@ -1,11 +1,27 @@
-select cron.schedule(
-  'check-pending-payments-every-15min',
-  '*/15 * * * *',
-  $$
-  select net.http_post(
-    url := 'https://tawtsykkppopmyxhqkbw.supabase.co/functions/v1/check-pending-payments',
-    headers := '{"Content-Type": "application/json", "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRhd3RzeWtrcHBvcG15eGhxa2J3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjYwOTA0MjAsImV4cCI6MjA4MTY2NjQyMH0.atNVMEIacMT9uEA0JjoGe2Z3N5nnMaU62044Hqsel7o"}'::jsonb,
-    body := '{}'::jsonb
+DO $$
+BEGIN
+  PERFORM cron.unschedule('check-pending-payments-every-15min');
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
+
+DO $$
+BEGIN
+  PERFORM cron.schedule(
+    'check-pending-payments-every-15min',
+    '*/15 * * * *',
+    $job$
+    select net.http_post(
+      url := 'https://idfrgyltqhpfxvdyjlga.supabase.co/functions/v1/check-pending-payments',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'apikey', 'sb_publishable_kKBrqPUYRKJaUeJSvDlJYw_Zlre_kfu',
+        'x-cron-secret', COALESCE((SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'cron_secret' LIMIT 1), '')
+      ),
+      body := '{}'::jsonb
+    );
+    $job$
   );
-  $$
-);
+EXCEPTION WHEN OTHERS THEN
+  RAISE NOTICE 'Skipping pg_cron schedule: %', SQLERRM;
+END $$;

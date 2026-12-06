@@ -1,11 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders, isInternalAuthorized, requireUser } from "../_shared/auth.ts";
 
 const whatsappToken = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
 const whatsappPhoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
@@ -320,6 +315,39 @@ serve(async (req) => {
     } = await req.json();
 
     if (!status) return json({ success: false, error: "Missing status" }, 400);
+
+    // Enforce caller authorization:
+    // - Internal service/cron calls are allowed
+    // - Admin users are allowed (including preview and test messages)
+    // - Authenticated customers may only trigger `payment_failed` for their own order
+    if (!isInternalAuthorized(req)) {
+      const userAuth = await requireUser(req);
+      if (!userAuth.ok) return userAuth.response;
+
+      const { data: adminRole } = await supabaseAdmin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", userAuth.user.id)
+        .eq("role", "admin")
+        .maybeSingle();
+
+      if (!adminRole) {
+        if (preview || status !== "payment_failed" || (!orderId && !orderNumberOverride)) {
+          return json({ success: false, error: "Admin access required" }, 403);
+        }
+
+        const ownershipQuery = supabaseAdmin.from("orders").select("user_id");
+        const { data: ownedOrder } = orderId
+          ? await ownershipQuery.eq("id", orderId).maybeSingle()
+          : await ownershipQuery.eq("order_number", String(orderNumberOverride)).maybeSingle();
+
+        const isPreOrder = !ownedOrder && String(orderNumberOverride || "").startsWith("PRE-");
+        if (ownedOrder && ownedOrder.user_id !== userAuth.user.id && !isPreOrder) {
+          return json({ success: false, error: "Order access denied" }, 403);
+        }
+      }
+    }
+
     if (!preview && (!whatsappToken || !whatsappPhoneNumberId)) {
       return json({ success: false, sent: false, reason: "not_configured" });
     }

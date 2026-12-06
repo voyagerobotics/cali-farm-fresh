@@ -1,10 +1,4 @@
-project_id = "tawtsykkppopmyxhqkbw"
-
-[functions.send-order-otp]
-verify_jwt = false
-
-[functions.verify-order-otp]
-verify_jwt = false
+project_id = "idfrgyltqhpfxvdyjlga"
 
 [functions.send-order-confirmation]
 verify_jwt = false
@@ -83,4 +77,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.send-farmer-enquiry]
+verify_jwt = false
+
+[functions.whatsapp-admin-send]
 verify_jwt = false

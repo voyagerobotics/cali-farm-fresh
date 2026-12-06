@@ -139,12 +139,14 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
         signal: controller.signal,
       });
 
-      // If proxy returned a gateway error (502-530) on an idempotent read, try direct fallback once
+      // If proxy returned a gateway error without reaching Supabase (no sb-project-ref header),
+      // try direct fallback once on idempotent reads
       if (
         backendRequest &&
         attempt < MAX_ATTEMPTS &&
         attemptUrl !== originalDirectUrl &&
         response.status >= 502 &&
+        !response.headers.has("sb-project-ref") &&
         ["GET", "HEAD", "OPTIONS"].includes(requestMethod)
       ) {
         await sleep(RETRY_DELAY_MS);

@@ -3,10 +3,10 @@
  *
  * Attach to route: api.zomical.com/*
  * Proxies /rest/v1/*, /auth/v1/*, /storage/v1/*, and /functions/v1/*
- * to https://tawtsykkppopmyxhqkbw.supabase.co
+ * to https://idfrgyltqhpfxvdyjlga.supabase.co
  */
 
-const SUPABASE_ORIGIN = "https://tawtsykkppopmyxhqkbw.supabase.co";
+const SUPABASE_ORIGIN = "https://idfrgyltqhpfxvdyjlga.supabase.co";
 
 const ALLOWED_PREFIXES = [
   "/rest/v1/",

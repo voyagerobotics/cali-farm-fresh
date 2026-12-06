@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { findAuthUserByEmail } from "../_shared/passwords.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
 
@@ -28,43 +29,10 @@ async function logEmail(supabase: any, data: {
   }
 }
 
-interface AdminUser {
-  id: string;
-  email?: string | null;
-}
-
-async function findUserByEmail(
-  supabase: ReturnType<typeof createClient>,
-  email: string,
-): Promise<{ user: AdminUser | null; error: string | null }> {
-  const targetEmail = email.toLowerCase();
-  const perPage = 200;
-  const maxLookupPages = 500;
-  let page = 1;
-
-  for (let scannedPages = 0; scannedPages < maxLookupPages; scannedPages += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
-
-    if (error) {
-      return { user: null, error: error.message };
-    }
-
-    const users = data?.users ?? [];
-    const foundUser = users.find((candidate) => candidate.email?.toLowerCase() === targetEmail) ?? null;
-
-    if (foundUser) {
-      return { user: foundUser, error: null };
-    }
-
-    const nextPage = data?.nextPage;
-    if (!nextPage || nextPage === page || users.length === 0) {
-      break;
-    }
-
-    page = nextPage;
-  }
-
-  return { user: null, error: null };
+function generateOtp(): string {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return String(100000 + (arr[0] % 900000));
 }
 
 const handler = async (req: Request): Promise<Response> => {
@@ -86,7 +54,7 @@ const handler = async (req: Request): Promise<Response> => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    const { user, error: userLookupError } = await findUserByEmail(supabase, email);
+    const { user, error: userLookupError } = await findAuthUserByEmail(supabase, email);
 
     if (userLookupError) {
       return new Response(
@@ -102,7 +70,7 @@ const handler = async (req: Request): Promise<Response> => {
       );
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = generateOtp();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     const { error: insertError } = await supabase

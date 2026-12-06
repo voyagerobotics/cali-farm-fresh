@@ -117,7 +117,7 @@ const handler = async (req: Request): Promise<Response> => {
                     </div>
                     <p>Visit our website to complete your purchase now. Your reserved items won't last forever!</p>
                     <div style="text-align: center; margin: 30px 0;">
-                      <a href="https://cali-farm-fresh.lovable.app/my-pre-orders" style="background: #22c55e; color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 16px;">
+                      <a href="https://zomical.com/my-pre-orders" style="background: #22c55e; color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 16px;">
                         View My Pre-Orders →
                       </a>
                     </div>

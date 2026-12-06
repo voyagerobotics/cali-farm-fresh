@@ -135,27 +135,15 @@ const Orders = () => {
     setShowCancelDialog(false);
 
     try {
-      // Update order status to cancelled and payment status to refunded if it was paid
-      const updates: { 
-        status: "cancelled"; 
-        payment_status?: "pending" | "paid" | "failed" | "refunded";
-      } = {
-        status: "cancelled",
-      };
-      
-      const wasPaid = orderToCancel.payment_status === "paid";
-      
-      // If payment was already made, mark for refund
-      if (wasPaid) {
-        updates.payment_status = "refunded";
-      }
-
-      const { error } = await supabase
-        .from("orders")
-        .update(updates)
-        .eq("id", orderToCancel.id);
+      const { data: cancelResult, error } = await supabase.rpc("cancel_customer_order", {
+        p_order_id: orderToCancel.id,
+      });
 
       if (error) throw error;
+      const wasPaid =
+        typeof cancelResult === "object" && cancelResult !== null && "was_paid" in cancelResult
+          ? Boolean((cancelResult as { was_paid?: unknown }).was_paid)
+          : orderToCancel.payment_status === "paid";
 
       // Send refund notification emails if payment was made
       if (wasPaid) {

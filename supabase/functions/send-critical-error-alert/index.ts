@@ -1,11 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
+import { corsHeaders, escapeHtml } from "../_shared/auth.ts";
 
 interface ErrorAlertRequest {
   error_message: string;
@@ -55,8 +51,25 @@ const handler = async (req: Request): Promise<Response> => {
     const resend = new Resend(resendApiKey);
     const errorData: ErrorAlertRequest = await req.json();
 
+    if (!errorData?.error_message || typeof errorData.error_message !== "string") {
+      return new Response(JSON.stringify({ error: "error_message is required" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const safeErrorMessage = escapeHtml(errorData.error_message.slice(0, 4000));
+    const safeErrorType = escapeHtml((errorData.error_type || "Runtime Error").slice(0, 100));
+    const safePagePath = escapeHtml((errorData.page_path || "Unknown").slice(0, 512));
+    const safeUserId = escapeHtml((errorData.user_id || "Guest").slice(0, 100));
+    const safeSessionId = escapeHtml((errorData.session_id || "Unknown").slice(0, 100));
+    const safeContext = errorData.additional_context
+      ? escapeHtml(JSON.stringify(errorData.additional_context, null, 2).slice(0, 4000))
+      : "";
+    const safeStack = errorData.error_stack ? escapeHtml(errorData.error_stack.slice(0, 10000)) : "";
+
     const adminEmail = "niraj.takalkhede@gmail.com";
-    const subject = `🚨 Critical Error: ${errorData.error_type || "Runtime Error"} on ${errorData.page_path || "Unknown Page"}`;
+    const subject = `🚨 Critical Error: ${(errorData.error_type || "Runtime Error").slice(0, 80)} on ${(errorData.page_path || "Unknown Page").slice(0, 120)}`;
 
     const timestamp = new Date().toLocaleString("en-IN", {
       dateStyle: "full",
@@ -90,41 +103,41 @@ const handler = async (req: Request): Promise<Response> => {
     <div class="content">
       <div class="alert-box">
         <strong style="color: #dc2626;">Error Message:</strong>
-        <p style="margin: 8px 0 0 0; color: #7f1d1d;">${errorData.error_message}</p>
+        <p style="margin: 8px 0 0 0; color: #7f1d1d;">${safeErrorMessage}</p>
       </div>
       
       <div class="detail-row">
         <span class="detail-label">Error Type:</span>
-        <span class="detail-value">${errorData.error_type || "Unknown"}</span>
+        <span class="detail-value">${safeErrorType}</span>
       </div>
       <div class="detail-row">
         <span class="detail-label">Page:</span>
-        <span class="detail-value">${errorData.page_path || "Unknown"}</span>
+        <span class="detail-value">${safePagePath}</span>
       </div>
       <div class="detail-row">
         <span class="detail-label">User ID:</span>
-        <span class="detail-value">${errorData.user_id || "Guest"}</span>
+        <span class="detail-value">${safeUserId}</span>
       </div>
       <div class="detail-row">
         <span class="detail-label">Session ID:</span>
-        <span class="detail-value">${errorData.session_id || "Unknown"}</span>
+        <span class="detail-value">${safeSessionId}</span>
       </div>
       <div class="detail-row">
         <span class="detail-label">Timestamp:</span>
         <span class="detail-value">${timestamp}</span>
       </div>
       
-      ${errorData.additional_context ? `
+      ${safeContext ? `
       <div class="detail-row">
         <span class="detail-label">Context:</span>
-        <span class="detail-value"><pre style="margin: 0; font-size: 11px;">${JSON.stringify(errorData.additional_context, null, 2)}</pre></span>
+        <span class="detail-value"><pre style="margin: 0; font-size: 11px;">${safeContext}</pre></span>
       </div>
       ` : ""}
       
-      ${errorData.error_stack ? `
+      ${safeStack ? `
       <div style="margin-top: 16px;">
         <strong style="color: #374151;">Stack Trace:</strong>
-        <div class="stack-trace">${errorData.error_stack}</div>
+        <div class="stack-trace">${safeStack}</div>
       </div>
       ` : ""}
     </div>

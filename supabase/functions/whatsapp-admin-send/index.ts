@@ -217,7 +217,7 @@ serve(async (req) => {
         if (prods?.length) {
           productBlock = "\n\n🌿 *Featured today*\n" +
             prods.map((p: any) => `• ${p.name} — ₹${p.price}/${p.unit}`).join("\n") +
-            "\n\n🛒 https://zomical.com/products";
+            "\n\n🛒 https://zomical.com/#products";
         }
       }
       const couponBlock = bc.coupon_code ? `\n\n🎁 Use code *${bc.coupon_code}*` : "";

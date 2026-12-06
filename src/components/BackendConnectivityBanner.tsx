@@ -36,7 +36,7 @@ const BackendConnectivityBanner = () => {
   }
 
   return (
-    <div className="fixed inset-x-0 top-4 z-50 px-4 pointer-events-none">
+    <div className="fixed inset-x-0 bottom-4 z-[70] px-4 pointer-events-none">
       <Alert variant="destructive" className="mx-auto max-w-3xl pointer-events-auto bg-background/95 backdrop-blur border-destructive/40 shadow-lg">
         <AlertTriangle className="h-4 w-4" />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

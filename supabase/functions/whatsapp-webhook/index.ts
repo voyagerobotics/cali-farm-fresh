@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0";
+import { GoogleGenAI } from "npm:@google/genai";
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { handleShopMessage } from "./shop.ts";
 import { resolveLang, type Lang } from "./i18n.ts";
@@ -45,7 +46,20 @@ const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const whatsappToken = Deno.env.get("WHATSAPP_ACCESS_TOKEN")!;
 const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")!;
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
-const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY") || "";
+const genAI = GEMINI_API_KEY ? new GoogleGenAI({ apiKey: GEMINI_API_KEY }) : null;
+
+const GEMINI_MODEL_CONVERSATION = "gemini-3.5-flash-lite";
+const GEMINI_MODEL_LIGHTWEIGHT = "gemini-3.6-flash";
+
+function selectGeminiModel(userMessage: string, conversationState: unknown): string {
+  const state = typeof conversationState === "string" ? conversationState : "browsing";
+  const normalized = userMessage.trim().toLowerCase();
+  const isLightweight =
+    state === "browsing" &&
+    normalized.length <= 60 &&
+    /^(hi|hello|hey|namaste|menu|help|timing|hours|delivery|address|location|thanks|thank you|ok|bye)[!?. ]*$/.test(normalized);
+  return isLightweight ? GEMINI_MODEL_LIGHTWEIGHT : GEMINI_MODEL_CONVERSATION;
+}
 const RAZORPAY_KEY_ID = Deno.env.get("RAZORPAY_KEY_ID")!;
 const RAZORPAY_KEY_SECRET = Deno.env.get("RAZORPAY_KEY_SECRET")!;
 
@@ -1201,57 +1215,22 @@ RECENT CHAT:
 ${historyText}`;
 
   try {
-    if (GEMINI_API_KEY) {
-      const response = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-        {
-          method: "POST",
-          headers: {
-            "x-goog-api-key": GEMINI_API_KEY,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: userMessage }] }],
-            generationConfig: { maxOutputTokens: 700 },
-          }),
-        },
-      );
-      if (!response.ok) {
-        console.error("Gemini API error:", response.status, await response.text());
-        return "Sorry, I'm having trouble right now. Please try again in a moment! 🙏";
-      }
-      const data = await response.json();
-      const text = data.candidates?.[0]?.content?.parts
-        ?.map((part: { text?: string }) => part.text || "")
-        .join("")
-        .trim();
-      return text || "Sorry, I couldn't process that. Please try again!";
-    }
-
-    if (!LOVABLE_API_KEY) {
-      console.error("Neither GEMINI_API_KEY nor LOVABLE_API_KEY is configured");
+    if (!genAI) {
+      console.error("GEMINI_API_KEY is not configured");
       return "Sorry, I'm having trouble right now. Please try again in a moment! 🙏";
     }
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${LOVABLE_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userMessage },
-        ],
-        max_tokens: 500,
-      }),
+    const model = selectGeminiModel(userMessage, conversation.conversation_state);
+    const response = await genAI.models.generateContent({
+      model,
+      contents: userMessage,
+      config: {
+        systemInstruction: systemPrompt,
+        maxOutputTokens: 700,
+      },
     });
-    if (!response.ok) {
-      console.error("AI gateway error:", response.status, await response.text());
-      return "Sorry, I'm having trouble right now. Please try again in a moment! 🙏";
-    }
-    const data = await response.json();
-    return data.choices?.[0]?.message?.content || "Sorry, I couldn't process that. Please try again!";
+    const text = response.text?.trim();
+    return text || "Sorry, I couldn't process that. Please try again!";
   } catch (error) {
     console.error("AI call error:", error);
     return "Sorry, something went wrong. Please try again! 🙏";

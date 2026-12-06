@@ -9,11 +9,17 @@ import {
   isBackendNetworkError,
 } from "@/lib/backend-connectivity";
 
-const FETCH_TIMEOUT_MS = 12000;
+const FETCH_TIMEOUT_MS = 15000;
 const MAX_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 500;
 
 const BACKEND_PATH_PREFIXES = ["/auth/v1/", "/rest/v1/", "/storage/v1/", "/functions/v1/"];
+const NON_CRITICAL_TELEMETRY_PREFIXES = [
+  "/rest/v1/page_visits",
+  "/rest/v1/product_views",
+  "/rest/v1/user_activity_logs",
+  "/rest/v1/error_logs",
+];
 const RETRY_SAFE_FUNCTION_PATHS = new Set(["/functions/v1/custom-sign-in", "/functions/v1/custom-sign-up"]);
 const DEFAULT_PROXY_BASE_URL = "https://api.zomical.com";
 
@@ -186,7 +192,9 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     }
   }
 
-  if (backendRequest) {
+  const isTelemetryPath = NON_CRITICAL_TELEMETRY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+
+  if (backendRequest && !isTelemetryPath) {
     const errorMessage =
       lastError instanceof Error ? lastError.message : typeof lastError === "string" ? lastError : "Network request failed";
 

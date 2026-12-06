@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { withNetworkRetry } from "@/lib/network-retry";
 
@@ -14,46 +15,47 @@ export interface ProductVariant {
   updated_at: string;
 }
 
+const ALL_VARIANTS_QUERY_KEY = ["product-variants"] as const;
+
 export const useProductVariants = (productId?: string) => {
-  const [variants, setVariants] = useState<ProductVariant[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: allVariants = [],
+    isLoading,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: ALL_VARIANTS_QUERY_KEY,
+    queryFn: async (): Promise<ProductVariant[]> => {
+      const { data, error } = await supabase
+        .from("product_variants")
+        .select("*")
+        .order("display_order");
 
-  const fetchVariants = async () => {
-    if (!productId) {
-      setVariants([]);
-      return;
-    }
+      if (error) throw error;
+      return data || [];
+    },
+    staleTime: 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: 1,
+  });
 
-    setIsLoading(true);
-    setError(null);
+  const variants = useMemo(
+    () => (productId ? allVariants.filter((variant) => variant.product_id === productId) : []),
+    [allVariants, productId],
+  );
 
-    try {
-      await withNetworkRetry(async () => {
-        const { data, error: fetchError } = await supabase
-          .from("product_variants")
-          .select("*")
-          .eq("product_id", productId)
-          .order("display_order");
+  const error = queryError instanceof Error ? queryError.message : queryError ? String(queryError) : null;
 
-        if (fetchError) throw fetchError;
-        setVariants(data || []);
-      });
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchVariants();
-  }, [productId]);
-
-  return { variants, isLoading, error, refetch: fetchVariants };
+  return { variants, isLoading, error, refetch };
 };
 
 export const useVariantMutations = () => {
+  const queryClient = useQueryClient();
+
+  const invalidateVariants = () => {
+    queryClient.invalidateQueries({ queryKey: ALL_VARIANTS_QUERY_KEY });
+  };
+
   const createVariant = async (variant: {
     product_id: string;
     name: string;
@@ -62,7 +64,7 @@ export const useVariantMutations = () => {
     is_available?: boolean;
     display_order?: number;
   }) => {
-    return await withNetworkRetry(async () => {
+    const data = await withNetworkRetry(async () => {
       const { data, error } = await supabase
         .from("product_variants")
         .insert([variant])
@@ -72,10 +74,12 @@ export const useVariantMutations = () => {
       if (error) throw error;
       return data;
     });
+    invalidateVariants();
+    return data;
   };
 
   const updateVariant = async (id: string, updates: Partial<ProductVariant>) => {
-    return await withNetworkRetry(async () => {
+    const data = await withNetworkRetry(async () => {
       const { data, error } = await supabase
         .from("product_variants")
         .update(updates)
@@ -86,6 +90,8 @@ export const useVariantMutations = () => {
       if (error) throw error;
       return data;
     });
+    invalidateVariants();
+    return data;
   };
 
   const deleteVariant = async (id: string) => {
@@ -97,6 +103,7 @@ export const useVariantMutations = () => {
 
       if (error) throw error;
     });
+    invalidateVariants();
   };
 
   const toggleVariantAvailability = async (id: string, isAvailable: boolean) => {

@@ -17,10 +17,12 @@ const ALLOWED_PREFIXES = [
 
 const CACHEABLE_REST_PREFIXES = [
   "/rest/v1/products",
+  "/rest/v1/product_variants",
   "/rest/v1/categories",
   "/rest/v1/subcategories",
   "/rest/v1/promotional_banners",
   "/rest/v1/site_settings",
+  "/rest/v1/delivery_zones",
   "/rest/v1/nav_links",
   "/rest/v1/social_links",
 ];
@@ -54,7 +56,7 @@ function isCacheablePublicRead(request, pathname) {
   if (request.method !== "GET") return 0;
 
   if (pathname.startsWith("/storage/v1/object/public/")) {
-    return 3600; // 1 hour for public storage images
+    return 86400; // 24 hours for public storage images
   }
 
   const isPublicTable = CACHEABLE_REST_PREFIXES.some(
@@ -130,12 +132,14 @@ export default {
     respHeaders.set("x-cache-status", ttl > 0 ? "MISS" : "BYPASS");
 
     if (ttl > 0 && upstreamResponse.ok) {
-      const cacheHeaders = new Headers(respHeaders);
-      cacheHeaders.set("Cache-Control", `public, max-age=${ttl}`);
+      const cacheControl = url.pathname.startsWith("/storage/v1/object/public/")
+        ? `public, max-age=${ttl}, stale-while-revalidate=86400`
+        : `public, max-age=${ttl}, stale-while-revalidate=120`;
+      respHeaders.set("Cache-Control", cacheControl);
       const responseToCache = new Response(upstreamResponse.clone().body, {
         status: upstreamResponse.status,
         statusText: upstreamResponse.statusText,
-        headers: cacheHeaders,
+        headers: new Headers(respHeaders),
       });
       ctx.waitUntil(cache.put(cacheKey, responseToCache));
     }

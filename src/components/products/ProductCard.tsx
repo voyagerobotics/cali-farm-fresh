@@ -7,7 +7,7 @@ import { useProductVariants, ProductVariant, calculateDiscountedPrice } from "@/
 import VariantSelector from "./VariantSelector";
 import DiscountBadge from "./DiscountBadge";
 import { cn } from "@/lib/utils";
-import { proxyImageUrl } from "@/lib/proxy-image-url";
+import ResilientProductImage from "./ResilientProductImage";
 
 interface ProductCardProps {
   product: Product & {
@@ -15,9 +15,10 @@ interface ProductCardProps {
     is_fresh_today?: boolean;
   };
   onAddToCart: (product: Product, quantity: number, variant?: ProductVariant) => void;
+  priority?: boolean;
 }
 
-const ProductCard = ({ product, onAddToCart }: ProductCardProps) => {
+const ProductCard = ({ product, onAddToCart, priority = false }: ProductCardProps) => {
   const [quantity, setQuantity] = useState(1);
   const [isAdding, setIsAdding] = useState(false);
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null);
@@ -91,18 +92,17 @@ const ProductCard = ({ product, onAddToCart }: ProductCardProps) => {
     >
       {/* Image container */}
       <Link to={`/product/${product.id}`} className="block relative aspect-square overflow-hidden bg-muted/30">
-        {proxyImageUrl(product.image_url) ? (
-          <img
-            src={proxyImageUrl(product.image_url)!}
-            alt={product.name}
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-            loading="lazy"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-accent/30">
-            <Package className="w-16 h-16 text-muted-foreground/30" />
-          </div>
-        )}
+        <ResilientProductImage
+          src={product.image_url}
+          alt={product.name}
+          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          loading={priority ? "eager" : "lazy"}
+          fallback={
+            <div className="w-full h-full flex items-center justify-center bg-accent/30">
+              <Package className="w-16 h-16 text-muted-foreground/30" />
+            </div>
+          }
+        />
 
         {/* Badges */}
         <div className="absolute top-3 left-3 flex flex-col gap-2">

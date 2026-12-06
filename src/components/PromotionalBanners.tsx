@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ShoppingBag, Sparkles } from "lucide-react";
 import PreOrderDialog from "./PreOrderDialog";
-import { proxyImageUrl } from "@/lib/proxy-image-url";
+import ResilientProductImage from "./products/ResilientProductImage";
 
 const PromotionalBanners = () => {
   const { banners, isLoading } = usePromotionalBanners(true);
@@ -105,26 +105,20 @@ const PromotionalBanners = () => {
                   </div>
 
                   {/* Image */}
-                  {proxyImageUrl(banner.image_url) && (
-                    <div className="w-48 h-48 md:w-64 md:h-64 lg:w-72 lg:h-72 rounded-3xl overflow-hidden flex-shrink-0 shadow-2xl ring-4 ring-white/30 group-hover:scale-105 transition-transform duration-500 z-10">
-                      <img
-                        src={proxyImageUrl(banner.image_url)!}
-                        alt={banner.product_name}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
-                    </div>
-                  )}
-
-                  {/* Fallback emoji display when no image */}
-                  {!proxyImageUrl(banner.image_url) && (
-                    <div
-                      className="w-48 h-48 md:w-64 md:h-64 rounded-3xl flex items-center justify-center text-8xl md:text-9xl flex-shrink-0 shadow-2xl ring-4 ring-white/30 z-10"
-                      style={{ backgroundColor: `${banner.text_color || '#92400E'}15` }}
-                    >
-                      🍉
-                    </div>
-                  )}
+                  <ResilientProductImage
+                    src={banner.image_url}
+                    alt={banner.product_name}
+                    className="w-48 h-48 md:w-64 md:h-64 lg:w-72 lg:h-72 rounded-3xl object-cover flex-shrink-0 shadow-2xl ring-4 ring-white/30 group-hover:scale-105 transition-transform duration-500 z-10"
+                    loading="eager"
+                    fallback={
+                      <div
+                        className="w-48 h-48 md:w-64 md:h-64 rounded-3xl flex items-center justify-center text-8xl md:text-9xl flex-shrink-0 shadow-2xl ring-4 ring-white/30 z-10"
+                        style={{ backgroundColor: `${banner.text_color || '#92400E'}15` }}
+                      >
+                        🍉
+                      </div>
+                    }
+                  />
                 </div>
               </div>
             ))}

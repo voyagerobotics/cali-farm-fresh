@@ -2069,10 +2069,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      cancel_customer_order: {
-        Args: { p_order_id: string }
-        Returns: Json
-      }
       generate_order_number: {
         Args: Record<PropertyKey, never>
         Returns: string

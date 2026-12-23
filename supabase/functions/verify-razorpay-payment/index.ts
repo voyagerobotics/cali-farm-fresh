@@ -36,7 +36,13 @@ serve(async (req) => {
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
 
-    if (generatedSignature !== razorpay_signature) {
+    const providedSignature = String(razorpay_signature).toLowerCase();
+    let diff = generatedSignature.length ^ providedSignature.length;
+    for (let i = 0; i < Math.min(generatedSignature.length, providedSignature.length); i++) {
+      diff |= generatedSignature.charCodeAt(i) ^ providedSignature.charCodeAt(i);
+    }
+
+    if (diff !== 0) {
       return jsonResponse({ error: "Invalid payment signature", verified: false }, 400);
     }
 

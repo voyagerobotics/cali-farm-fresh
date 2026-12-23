@@ -16,46 +16,9 @@
     <link rel="preconnect" href="https://idfrgyltqhpfxvdyjlga.supabase.co" crossorigin />
     <link rel="dns-prefetch" href="https://checkout.razorpay.com" />
 
-    <!-- Google tag (gtag.js) — deferred until browser is idle to avoid blocking LCP/INP -->
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-2NBDKNYY39', { 'transport_type': 'beacon' });
-      (function(){
-        var loaded = false;
-        function loadGA(){
-          if (loaded) return; loaded = true;
-          var s = document.createElement('script');
-          s.async = true;
-          s.src = 'https://www.googletagmanager.com/gtag/js?id=G-2NBDKNYY39';
-          document.head.appendChild(s);
-        }
-        if ('requestIdleCallback' in window) {
-          requestIdleCallback(loadGA, { timeout: 4000 });
-        } else {
-          window.addEventListener('load', function(){ setTimeout(loadGA, 1500); });
-        }
-        // Also load on first user interaction (covers fast bounces)
-        ['pointerdown','keydown','scroll','touchstart'].forEach(function(ev){
-          window.addEventListener(ev, loadGA, { once: true, passive: true });
-        });
-      })();
-    </script>
+    <!-- Google tag (gtag.js) — externalized for strict CSP, deferred until idle -->
+    <script src="/ga-init.js" defer></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- SPA routing fix for GitHub Pages -->
-    <script type="text/javascript">
-      (function(l) {
-        if (l.search[1] === '/' ) {
-          var decoded = l.search.slice(1).split('&').map(function(s) {
-            return s.replace(/~and~/g, '&')
-          }).join('?');
-          window.history.replaceState(null, null,
-              l.pathname.slice(0, -1) + decoded + l.hash
-          );
-        }
-      }(window.location))
-    </script>
     <title>California Farms India | Fresh Chemical Free Vegetables - Zero Chemicals</title>
     <meta
       name="description"

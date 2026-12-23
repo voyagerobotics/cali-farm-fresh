@@ -229,6 +229,12 @@ const PreOrderDialog = ({
         customerName={selectedAddress?.full_name || form.customer_name}
         customerEmail={user?.email || ""}
         customerPhone={selectedAddress?.phone || form.customer_phone}
+        preOrderMeta={{
+          bannerId,
+          quantity: form.quantity,
+          weightLabel: selectedWeight?.label,
+          deliveryCharge,
+        }}
         onPaymentSuccess={(paymentId) => placePreOrder(paymentId)}
         onPaymentFailure={() => setShowPayment(false)}
         onCancel={() => setShowPayment(false)}

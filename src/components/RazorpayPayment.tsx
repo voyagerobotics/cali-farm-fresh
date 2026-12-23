@@ -4,12 +4,20 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 
+interface PreOrderMeta {
+  bannerId?: string;
+  quantity: number;
+  weightLabel?: string;
+  deliveryCharge: number;
+}
+
 interface RazorpayPaymentProps {
   amount: number;
   orderNumber: string;
   customerName: string;
   customerEmail: string;
   customerPhone: string;
+  preOrderMeta?: PreOrderMeta;
   onPaymentSuccess: (paymentId: string) => void;
   onPaymentFailure: (error: string) => void;
   onCancel: () => void;
@@ -27,6 +35,7 @@ const RazorpayPayment = ({
   customerName,
   customerEmail,
   customerPhone,
+  preOrderMeta,
   onPaymentSuccess,
   onPaymentFailure,
   onCancel,
@@ -66,6 +75,7 @@ const RazorpayPayment = ({
             customerName,
             customerEmail,
             customerPhone,
+            preOrderMeta,
           },
         }
       );

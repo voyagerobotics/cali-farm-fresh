@@ -28,7 +28,7 @@ const WeeklySubscriptionCheckbox = ({ email, phone, className = "" }: WeeklySubs
         .from("weekly_subscriptions")
         .select("is_active")
         .eq("email", emailToCheck)
-        .single();
+        .maybeSingle();
 
       if (data) {
         setIsSubscribed(data.is_active);

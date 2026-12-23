@@ -23,42 +23,75 @@ interface DistanceResult {
   durationMinutes: number;
 }
 
-// Geocode pincode using Nominatim (OpenStreetMap)
-async function geocodePincode(pincode: string): Promise<GeocodingResult | null> {
-  try {
-    // Search for Indian pincode
-    const query = `${pincode}, India`;
-    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1&countrycodes=in`;
-    
-    const response = await fetch(url, {
-      headers: {
-        "User-Agent": "DeliveryApp/1.0",
-      },
-    });
+const NOMINATIM_HEADERS = {
+  "User-Agent": "CaliforniaFarmsIndia/1.0 (https://zomical.com; californiafarmsindia@gmail.com)",
+  "Accept-Language": "en",
+};
 
-    if (!response.ok) {
-      console.error("Nominatim API error:", response.status);
-      return null;
-    }
-
-    const data = await response.json();
-    
-    if (!data || data.length === 0) {
-      console.error("No geocoding results for pincode:", pincode);
-      return null;
-    }
-
-    return {
-      lat: parseFloat(data[0].lat),
-      lng: parseFloat(data[0].lon),
-    };
-  } catch (error) {
-    console.error("Geocoding error:", error);
-    return null;
-  }
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// Calculate driving distance using OSRM (Open Source Routing Machine)
+// Geocode pincode using Nominatim structured postalcode query + fallback providers
+async function geocodePincode(pincode: string): Promise<GeocodingResult | null> {
+  const candidates = [
+    `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(pincode)}&country=India&format=json&limit=1`,
+    `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(`${pincode}, India`)}&format=json&limit=1&countrycodes=in`,
+  ];
+
+  for (const url of candidates) {
+    try {
+      const response = await fetch(url, { headers: NOMINATIM_HEADERS });
+      if (!response.ok) {
+        console.error("Nominatim API error:", response.status, url);
+        continue;
+      }
+      const data = await response.json();
+      if (Array.isArray(data) && data.length > 0 && data[0].lat && data[0].lon) {
+        return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
+      }
+    } catch (error) {
+      console.error("Nominatim geocoding error:", error);
+    }
+  }
+
+  // Fallback: India Post API -> place name -> Nominatim
+  try {
+    const postRes = await fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(pincode)}`);
+    if (postRes.ok) {
+      const postData = await postRes.json();
+      const po = postData?.[0]?.PostOffice?.[0];
+      if (po) {
+        const placeQuery = [po.Name, po.District, po.State, "India"].filter(Boolean).join(", ");
+        const geoRes = await fetch(
+          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(placeQuery)}&format=json&limit=1&countrycodes=in`,
+          { headers: NOMINATIM_HEADERS },
+        );
+        if (geoRes.ok) {
+          const geoData = await geoRes.json();
+          if (Array.isArray(geoData) && geoData.length > 0 && geoData[0].lat && geoData[0].lon) {
+            return { lat: parseFloat(geoData[0].lat), lng: parseFloat(geoData[0].lon) };
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.error("India Post fallback error:", error);
+  }
+
+  console.error("No geocoding results for pincode:", pincode);
+  return null;
+}
+
+// Calculate driving distance using OSRM (with Haversine fallback)
 async function calculateDrivingDistance(
   storeLat: number,
   storeLng: number,
@@ -70,32 +103,33 @@ async function calculateDrivingDistance(
     const url = `https://router.project-osrm.org/route/v1/driving/${storeLng},${storeLat};${destLng},${destLat}?overview=false`;
     
     const response = await fetch(url, {
-      headers: {
-        "User-Agent": "DeliveryApp/1.0",
-      },
+      headers: NOMINATIM_HEADERS,
     });
 
-    if (!response.ok) {
-      console.error("OSRM API error:", response.status);
-      return null;
-    }
-
-    const data = await response.json();
-    
-    if (data.code !== "Ok" || !data.routes || data.routes.length === 0) {
+    if (response.ok) {
+      const data = await response.json();
+      if (data.code === "Ok" && data.routes && data.routes.length > 0) {
+        const route = data.routes[0];
+        return {
+          distanceKm: route.distance / 1000, // Convert meters to km
+          durationMinutes: route.duration / 60, // Convert seconds to minutes
+        };
+      }
       console.error("No route found:", data.code);
-      return null;
+    } else {
+      console.error("OSRM API error:", response.status);
     }
-
-    const route = data.routes[0];
-    return {
-      distanceKm: route.distance / 1000, // Convert meters to km
-      durationMinutes: route.duration / 60, // Convert seconds to minutes
-    };
   } catch (error) {
     console.error("Distance calculation error:", error);
-    return null;
   }
+
+  // Fallback road-distance approximation (1.3x straight-line distance)
+  const straightKm = haversineKm(storeLat, storeLng, destLat, destLng);
+  const approxRoadKm = straightKm * 1.3;
+  return {
+    distanceKm: approxRoadKm,
+    durationMinutes: Math.max(10, Math.round(approxRoadKm * 3)),
+  };
 }
 
 serve(async (req) => {

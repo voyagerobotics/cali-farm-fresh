@@ -173,8 +173,10 @@ export const useDeliveryZones = () => {
             deliveryUnavailable: true,
             error: data.error || "Delivery not available for this location.",
           };
-          // Cache negative results too to avoid repeated API calls
-          setCachedResult(cleanPincode, result);
+          // Only cache real out-of-range results, not transient geocoding failures
+          if (data.distanceKm && data.distanceKm > 0) {
+            setCachedResult(cleanPincode, result);
+          }
           return result;
         }
 

@@ -40,8 +40,24 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// Geocode pincode using Nominatim structured postalcode query + fallback providers
+// Geocode pincode using Zippopotam.us (fast & reliable from cloud IPs) + Nominatim + Photon fallbacks
 async function geocodePincode(pincode: string): Promise<GeocodingResult | null> {
+  // Primary: api.zippopotam.us (no API key or cloud-IP block)
+  try {
+    const zipRes = await fetch(`https://api.zippopotam.us/in/${encodeURIComponent(pincode)}`);
+    if (zipRes.ok) {
+      const zipData = await zipRes.json();
+      const place = zipData?.places?.[0];
+      const lat = Number(place?.latitude);
+      const lng = Number(place?.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        return { lat, lng };
+      }
+    }
+  } catch (error) {
+    console.error("Zippopotam geocoding error:", error);
+  }
+
   const candidates = [
     `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(pincode)}&country=India&format=json&limit=1`,
     `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(`${pincode}, India`)}&format=json&limit=1&countrycodes=in`,
@@ -63,7 +79,24 @@ async function geocodePincode(pincode: string): Promise<GeocodingResult | null> 
     }
   }
 
-  // Fallback: India Post API -> place name -> Nominatim
+  // Fallback 1: Photon (Komoot OpenStreetMap geocoder — reliable from cloud IPs)
+  try {
+    const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(`${pincode} India`)}&limit=1`;
+    const photonRes = await fetch(photonUrl, { headers: NOMINATIM_HEADERS });
+    if (photonRes.ok) {
+      const photonData = await photonRes.json();
+      const coords = photonData?.features?.[0]?.geometry?.coordinates;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        return { lat: Number(coords[1]), lng: Number(coords[0]) };
+      }
+    } else {
+      console.error("Photon API error:", photonRes.status);
+    }
+  } catch (error) {
+    console.error("Photon geocoding error:", error);
+  }
+
+  // Fallback 2: India Post API -> place name -> Photon
   try {
     const postRes = await fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(pincode)}`);
     if (postRes.ok) {
@@ -72,13 +105,14 @@ async function geocodePincode(pincode: string): Promise<GeocodingResult | null> 
       if (po) {
         const placeQuery = [po.Name, po.District, po.State, "India"].filter(Boolean).join(", ");
         const geoRes = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(placeQuery)}&format=json&limit=1&countrycodes=in`,
+          `https://photon.komoot.io/api/?q=${encodeURIComponent(placeQuery)}&limit=1`,
           { headers: NOMINATIM_HEADERS },
         );
         if (geoRes.ok) {
           const geoData = await geoRes.json();
-          if (Array.isArray(geoData) && geoData.length > 0 && geoData[0].lat && geoData[0].lon) {
-            return { lat: parseFloat(geoData[0].lat), lng: parseFloat(geoData[0].lon) };
+          const coords = geoData?.features?.[0]?.geometry?.coordinates;
+          if (Array.isArray(coords) && coords.length >= 2) {
+            return { lat: Number(coords[1]), lng: Number(coords[0]) };
           }
         }
       }
